@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String?  @unique
+  name      String   @default("User")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  months    Month[]
+
+  @@map("users")
+}
+
+model Month {
+  id                String   @id @default(cuid())
+  userId            String?
+  user              User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  year              Int
+  month             Int      // 1-12
+  title             String?  // e.g. "August 2026"
+  goals             String?  // Monthly goals
+  summary           String?  // Monthly summary
+  completedSummary  String?  // What was completed
+  unresolvedIssues  String?  // Unresolved issues in month
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  weeks             Week[]
+
+  @@unique([year, month])
+  @@index([year, month])
+  @@map("months")
+}
+
+model Week {
+  id           String        @id @default(cuid())
+  monthId      String
+  month        Month         @relation(fields: [monthId], references: [id], onDelete: Cascade)
+  weekNumber   Int           // 1-53 (ISO week or week of year/month)
+  year         Int
+  startDate    String        // YYYY-MM-DD
+  endDate      String        // YYYY-MM-DD
+  title        String?       // e.g. "Week 35 (25/08 - 31/08)"
+  goals        String?       // Weekly goals
+  summary      String?       // Weekly summary
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  dailyReports DailyReport[]
+
+  @@unique([year, weekNumber])
+  @@index([monthId])
+  @@map("weeks")
+}
+
+model DailyReport {
+  id               String    @id @default(cuid())
+  weekId           String
+  week             Week      @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  date             String    @unique // YYYY-MM-DD
+  yesterdaySummary String?   // Auto-pulled from previous day or edited
+  todayPlan        String?   // Plan for the day
+  issuesSummary    String?   // Aggregated issues summary
+  dailySummary     String?   // End-of-day reflection & completion status
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  sessions         Session[]
+
+  @@index([weekId])
+  @@index([date])
+  @@map("daily_reports")
+}
+
+model Session {
+  id                String      @id @default(cuid())
+  dailyReportId     String
+  dailyReport       DailyReport @relation(fields: [dailyReportId], references: [id], onDelete: Cascade)
+  
+  title             String      // e.g. "Morning Session", "Afternoon Session", "Evening Session"
+  startTime         String?     // e.g. "08:00"
+  endTime           String?     // e.g. "12:00"
+  
+  // Continuous Chain: link to immediate previous session
+  previousSessionId String?
+  previousSession   Session?    @relation("SessionChain", fields: [previousSessionId], references: [id], onDelete: SetNull)
+  nextSessions      Session[]   @relation("SessionChain")
+  
+  previousSummary   String?     // Previous session highlights / context
+  currentPlan       String?     // Current session plan & tasks
+  sessionSummary    String?     // Session outcome / wrap-up summary
+  status            String      @default("PLANNED") // PLANNED | IN_PROGRESS | COMPLETED
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+  issues            Issue[]
+  tasks             TaskItem[]
+
+  @@index([dailyReportId])
+  @@index([previousSessionId])
+  @@index([createdAt])
+  @@map("sessions")
+}
+
+model TaskItem {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  title       String
+  completed   Boolean  @default(false)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sessionId])
+  @@map("task_items")
+}
+
+model Issue {
+  id          String       @id @default(cuid())
+  sessionId   String
+  session     Session      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  status      String       @default("OPEN") // OPEN | INVESTIGATING | SOLVED | CLOSED
+  solution    String?      // AI solution or user notes
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  
+  chatThread  ChatThread?
+
+  @@index([sessionId])
+  @@index([status])
+  @@map("issues")
+}
+
+model ChatThread {
+  id        String        @id @default(cuid())
+  issueId   String        @unique
+  issue     Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  messages  ChatMessage[]
+
+  @@index([issueId])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id        String     @id @default(cuid())
+  threadId  String
+  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role      String     // user | assistant | system
+  content   String
+  createdAt DateTime   @default(now())
+
+  @@index([threadId])
+  @@map("chat_messages")
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("app_settings")
+}
